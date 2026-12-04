@@ -1,3 +1,4 @@
+
 import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -521,7 +522,7 @@ export class NeteaseRealtimeTransport {
     console.log("NIM diag: starting isolated bootstrap child");
     const child = fork(modulePath, [], {
       execArgv: useSourceModule ? ["--import", "tsx"] : [],
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
+      stdio: ["ignore", "inherit", "inherit", "ipc"],
     });
 
     let stderr = "";
