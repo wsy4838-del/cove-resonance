@@ -351,6 +351,7 @@ export class NeteaseClient {
       throw new NeteaseApiError(operation, null, message);
     }
 
+    console.log("[NIM credentials] HTTP           status:", response.status);
     let body: JsonRecord;
     try {
       body = asRecord(await response.json());
@@ -358,6 +359,7 @@ export class NeteaseClient {
       throw new NeteaseApiError(operation, response.status, "Invalid JSON response");
     }
 
+    console.log("[NIM credentials] response code:", body.code);
     const code = readNumber(body.code) ?? response.status;
     if (!response.ok || code !== 200) {
       const message = readString(body.message) ?? readString(body.msg) ?? undefined;
@@ -365,12 +367,16 @@ export class NeteaseClient {
     }
 
     const data = asRecord(body.data);
+    console.log("[NIM credentials] data  received:", Boolean(body.data));
     const accId = readString(data.accId);
     const token = readString(data.token);
     const addresses = Array.isArray(data.addr)
       ? data.addr.map(readString).filter((value): value is string => Boolean(value))
       : [];
 
+    console.log("[NIM credentials] has accId:", Boolean(accId));
+    console.log("[NIM credentials] has token:", Boolean(token));
+    console.log("[NIM credentials] addresses count:", addresses.length);
     if (!accId || !token) {
       throw new NeteaseApiError(operation, 200, "Realtime credentials missing accId/token");
     }
