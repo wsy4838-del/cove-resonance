@@ -1,3 +1,4 @@
+
 import { mkdir } from "node:fs/promises";
 
 type BootstrapRequest = {
@@ -18,6 +19,7 @@ type NimPluginLike = {
   initEventHandlers(): void;
   chatRoomRequestEnterAsync(roomId: number, cb: null, extension: string): Promise<[number, string]>;
 };
+
 type NodeNimModule = {
   NIMClient: new () => NimClientLike;
   NIMPlugin: new () => NimPluginLike;
@@ -34,26 +36,37 @@ function readNumber(value: unknown): number | null {
 
 async function run(request: BootstrapRequest): Promise<[number, string]> {
   await mkdir(request.dataDir, { recursive: true });
+
   const imported = await import("node-nim");
   const candidate = (imported as { default?: unknown }).default ?? imported;
   const nim = candidate as Partial<NodeNimModule>;
+
   if (typeof nim.NIMClient !== "function" || typeof nim.NIMPlugin !== "function") {
     throw new Error("node-nim NIMClient/NIMPlugin exports are unavailable");
   }
 
   const client = new nim.NIMClient();
   const plugin = new nim.NIMPlugin();
+
   const config = {
     database_encrypt_key_: request.appKey,
     use_https_: true,
     sdk_log_level_: 2,
   };
 
+  console.log("[NIM bootstrap] initializing client");
+
   if (!client.init(request.appKey, request.dataDir + "/", "", config)) {
+    console.error("[NIM bootstrap] client initialization returned false");
     throw new Error("NIM bootstrap client initialization failed");
   }
+
+  console.log("[NIM bootstrap] client initialization succeeded");
+
   client.initEventHandlers();
   plugin.initEventHandlers();
+
+  console.log("[NIM bootstrap] starting login");
 
   const [loginResult] = await client.login(
     request.appKey,
@@ -62,18 +75,40 @@ async function run(request: BootstrapRequest): Promise<[number, string]> {
     null,
     "",
   );
+
   const loginCode = readNumber(asRecord(loginResult).res_code_);
+
+  console.log("[NIM bootstrap] login result code:", loginCode);
+
   if (loginCode !== 200) {
-    throw new Error("NIM login failed" + (loginCode === null ? "" : " code=" + loginCode));
+    throw new Error(
+      "NIM login failed" + (loginCode === null ? "" : " code=" + loginCode),
+    );
   }
 
-  return await plugin.chatRoomRequestEnterAsync(request.roomNumber, null, "");
+  console.log("[NIM bootstrap] requesting chatroom enter ticket");
+
+  const [requestCode, ticket] = await plugin.chatRoomRequestEnterAsync(
+    request.roomNumber,
+    null,
+    "",
+  );
+
+  console.log(
+    "[NIM bootstrap] chatroom ticket result:",
+    "code=" + requestCode,
+    "ticketLength=" + (typeof ticket === "string" ? ticket.length : 0),
+  );
+
+  return [requestCode, ticket];
 }
 
 let started = false;
+
 process.on("message", (raw: unknown) => {
   if (started) return;
   started = true;
+
   void run(raw as BootstrapRequest)
     .then((result) => {
       process.send?.({ ok: true, result });
@@ -90,3 +125,4 @@ process.on("message", (raw: unknown) => {
 // short-lived process after it receives a result, so the OS tears down all
 // native NIM threads even if the SDK cleanup path is unhealthy.
 setInterval(() => {}, 60_000);
+
